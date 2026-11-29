@@ -1,6 +1,7 @@
 import React from "react";
 import { nanoid } from "nanoid";
 import type { ChatMessage } from "../shared";
+import { Icon } from "./Icon";
 
 interface InputFormProps {
   inputRef: React.RefObject<HTMLInputElement>;
@@ -85,65 +86,59 @@ export const InputForm: React.FC<InputFormProps> = ({
           </button>
         </div>
       )}
-      <div className="input-row">
-        <input
-          ref={inputRef}
-          type="text"
-          className="input-field"
-          placeholder={`Hello ${name}! Type a message...`}
-          autoComplete="off"
-          disabled={!canSend}
-          style={{
-            paddingLeft: taggedUser ? "80px" : "10px",
-          }}
-        />
-        {taggedUser && (
-          <span className="tag-input-badge">
-            @{taggedUser}
-            <button
-              type="button"
-              className="clear-tag-button"
-              onClick={onClearTag}
-            >
-              ×
-            </button>
-          </span>
-        )}
-        <button type="submit" className="send-message" disabled={!canSend}>
-          Send
-        </button>
+      {taggedUser && (
+        <div className="composer-context"><span className="tag-input-badge">Replying to <strong>@{taggedUser}</strong><button type="button" className="clear-tag-button" onClick={onClearTag} aria-label="Remove mention">×</button></span></div>
+      )}
+      <div className="composer-main">
+        <div className="input-row">
+          <input
+            ref={inputRef}
+            type="text"
+            className="input-field"
+            placeholder={`Hello ${name}! Type a message...`}
+            autoComplete="off"
+            disabled={!canSend}
+            aria-label="Message"
+          />
+          <button type="submit" className="send-message" disabled={!canSend}>
+            <span>Send</span><Icon name="send" />
+          </button>
+        </div>
+        <div className="button-row">
+          <button
+            type="button"
+            onClick={onMicClick}
+            className="mic-button"
+            title={isRecording ? "Stop recording" : "Record voice message"}
+            aria-label={isRecording ? "Stop recording" : "Record voice message"}
+            aria-pressed={isRecording}
+            disabled={!canUseAudio}
+            style={{
+              backgroundColor: isRecording ? "red" : undefined,
+            }}
+          >
+            {isRecording ? <span aria-hidden="true">■</span> : <Icon name="mic" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="image-button"
+            title="Upload image"
+            aria-label="Upload image"
+            disabled={!canUseImage}
+          >
+            <Icon name="image" />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={onImageUpload}
+            style={{ display: "none" }}
+          />
+        </div>
       </div>
       {helperText && <div className="input-helper-text">{helperText}</div>}
-      <div className="button-row">
-        <button
-          type="button"
-          onClick={onMicClick}
-          className="mic-button"
-          title={isRecording ? "Stop recording" : "Record voice message"}
-          disabled={!canUseAudio}
-          style={{
-            backgroundColor: isRecording ? "red" : undefined,
-          }}
-        >
-          {isRecording ? "⏹️" : "🎤"}
-        </button>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="image-button"
-          title="Upload image"
-          disabled={!canUseImage}
-        >
-          ➕
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={onImageUpload}
-          style={{ display: "none" }}
-        />
-      </div>
     </form>
   );
 };

@@ -19,6 +19,7 @@ import {
 import { cleanupOldMedia, uploadAudio, uploadImage } from "../supabase-service";
 import { ActiveUsers } from "./ActiveUsers";
 import { AdminPanel } from "./AdminPanel";
+import { Icon } from "./Icon";
 import { InputForm } from "./InputForm";
 import { MessageList } from "./MessageList";
 import { NicknameEdit } from "./NicknameEdit";
@@ -131,6 +132,30 @@ function App() {
   const [showMenu, setShowMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showActiveUsers, setShowActiveUsers] = useState(false);
+  useEffect(() => {
+    // Safari's visual viewport shrinks for the keyboard even when 100dvh does not.
+    const viewport = window.visualViewport;
+    const resize = () => {
+      if (!viewport || viewport.scale === 1) {
+        document.documentElement.style.setProperty("--viewport-height", `${Math.round(viewport?.height ?? window.innerHeight)}px`);
+      }
+    };
+    resize();
+    viewport?.addEventListener("resize", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      viewport?.removeEventListener("resize", resize);
+      window.removeEventListener("resize", resize);
+      document.documentElement.style.removeProperty("--viewport-height");
+    };
+  }, []);
+  useEffect(() => {
+    const closePanels = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setShowMenu(false); setShowActiveUsers(false); }
+    };
+    window.addEventListener("keydown", closePanels);
+    return () => window.removeEventListener("keydown", closePanels);
+  }, []);
   const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [taggedUser, setTaggedUser] = useState("");
 
@@ -636,7 +661,15 @@ function App() {
       : "Login required";
 
   return (
-    <>
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="app-brand"><span className="brand-mark" aria-hidden="true">j.</span><div><h1>Jebeni chat</h1><p>powered by mobchat debili</p></div></div>
+        <nav className="header-actions" aria-label="Chat controls">
+          <ActiveUsers showActiveUsers={showActiveUsers} onSetShowActiveUsers={(show) => { setShowActiveUsers(show); setShowMenu(false); }} activeUsers={getActiveUsers(userActivity)} />
+          <button className="app-menu-button" aria-label="Menu" aria-expanded={showMenu} aria-controls="app-menu" onClick={() => { setShowMenu(value => !value); setShowActiveUsers(false); }}><Icon name="menu" /><span>Menu</span></button>
+        </nav>
+      </header>
+      {(showMenu || showActiveUsers) && <button type="button" className="panel-backdrop" aria-label="Close open panel" onClick={() => { setShowMenu(false); setShowActiveUsers(false); }} />}
       <div className="chat">
         {showAdmin && isAdmin && authUser && <AdminPanel token={authToken} currentUserId={authUser.id} onClose={() => setShowAdmin(false)} />}
         <MessageList
@@ -677,23 +710,16 @@ function App() {
           onClearQuote={() => setQuotedMessage(null)}
         />
 
-        <button
-          className="app-menu-button"
-          onClick={() => setShowMenu((value) => !value)}
-          title="Open menu"
-        >
-          <span className="mdi mdi-menu"></span>
-        </button>
-
         {showMenu && (
-          <div className="app-menu-popup">
+          <section className="app-menu-popup" id="app-menu" aria-label="Your settings">
             <div className="app-menu-header">
-              <h4>Menu</h4>
+              <div><h2>Your space</h2><p>Profile, account & preferences</p></div>
               <button
                 className="close-button"
+                aria-label="Close menu"
                 onClick={() => setShowMenu(false)}
               >
-                x
+                ×
               </button>
             </div>
             <div className="app-menu-body">
@@ -789,6 +815,7 @@ function App() {
                             setRegisterNickname(event.currentTarget.value)
                           }
                           placeholder="Nickname"
+                          aria-label="Nickname"
                           autoComplete="nickname"
                         />
                       )}
@@ -800,6 +827,7 @@ function App() {
                           setAuthEmail(event.currentTarget.value)
                         }
                         placeholder="Email"
+                        aria-label="Email"
                         autoComplete="email"
                       />
                       <input
@@ -810,6 +838,7 @@ function App() {
                           setAuthPassword(event.currentTarget.value)
                         }
                         placeholder="Password"
+                        aria-label="Password"
                         autoComplete={
                           authMode === "login"
                             ? "current-password"
@@ -858,16 +887,11 @@ function App() {
                 </div>
               </div>
             </div>
-          </div>
+          </section>
         )}
       </div>
 
-      <ActiveUsers
-        showActiveUsers={showActiveUsers}
-        onSetShowActiveUsers={setShowActiveUsers}
-        activeUsers={getActiveUsers(userActivity)}
-      />
-    </>
+    </div>
   );
 }
 

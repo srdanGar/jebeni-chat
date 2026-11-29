@@ -1,4 +1,5 @@
 import React from "react";
+import { Icon } from "./Icon";
 
 interface ActiveUsersProps {
   showActiveUsers: boolean;
@@ -17,22 +18,27 @@ export const ActiveUsers: React.FC<ActiveUsersProps> = ({
         onClick={() => onSetShowActiveUsers(!showActiveUsers)}
         className="active-users-button"
         title="Show active users"
+        aria-label="Recent activity"
+        aria-expanded={showActiveUsers}
+        aria-controls="active-users-panel"
       >
-        <span className="mdi mdi-account-group"></span>
+        <Icon name="users" /><span>Activity</span>
       </button>
 
       {showActiveUsers && (
-        <div className="active-users-popup">
+        <section className="active-users-popup" id="active-users-panel" aria-label="Recent activity">
           <div className="active-users-header">
-            <h4>Active Users (last hour)</h4>
+            <div><h2>Recent activity</h2><p>People who posted in the last hour</p></div>
             <button
               onClick={() => onSetShowActiveUsers(false)}
               className="close-button"
+              aria-label="Close activity panel"
             >
               ×
             </button>
           </div>
           <div className="users-list">
+            {activeUsers.length === 0 && <p className="menu-empty-state">No recent activity. Start the conversation.</p>}
             {activeUsers.map(({ user, timestamp }) => (
               <div key={user} className="user-row">
                 <span className="user-nick">{user}</span>
@@ -45,7 +51,7 @@ export const ActiveUsers: React.FC<ActiveUsersProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </>
   );

@@ -49,6 +49,7 @@ export const NicknameEdit: React.FC<NicknameEditProps> = ({
             className="my-input-text"
             autoComplete="off"
             placeholder="Your nickname"
+            aria-label="Your nickname"
           />
           <div className="nickname-actions">
             <button type="submit" className="menu-action-button primary">
@@ -80,19 +81,19 @@ export const NicknameEdit: React.FC<NicknameEditProps> = ({
           <button
             className="menu-action-button color-toggle-button"
             onClick={() => onSetShowColorPicker(!showColorPicker)}
-            style={{
-              backgroundColor: selectedColor,
-              color: selectedColor === "#ffffff" ? "black" : "white",
-            }}
           >
+            <span className="color-indicator" style={{ backgroundColor: selectedColor }} aria-hidden="true" />
             Choose Color
           </button>
           {showColorPicker && (
-            <div className="color-picker">
+            <div className="color-picker" role="group" aria-label="Nickname color">
               {colors.map((color) => (
-                <div
+                <button
+                  type="button"
                   key={color}
                   className="color-swatch"
+                  aria-label={`Use color ${color}`}
+                  aria-pressed={selectedColor === color}
                   style={{ backgroundColor: color }}
                   onClick={() => {
                     onSetSelectedColor(color);

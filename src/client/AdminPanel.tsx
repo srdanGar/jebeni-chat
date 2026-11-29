@@ -85,13 +85,15 @@ export function AdminPanel({ token, currentUserId, onClose }: {
       <div className="admin-stats" aria-label="Chat statistics">
         {([ ["Registered users", overview?.users], ["Banned accounts", overview?.banned], ["Stored messages", overview?.messages], ["Connections", overview?.connections] ] as const).map(([label, value]) => <div className="admin-stat" key={label}><strong>{value ?? "—"}</strong><span>{label}</span></div>)}
       </div>
+      <div className="admin-filters">
       <div className="admin-toolbar">
         <div className="admin-tabs" aria-label="Management views">
           {(["users", "messages"] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} className={tab === value ? "selected" : ""} onClick={() => { setTab(value); setQuery(""); setOffset(0); }}>{value === "users" ? "Users" : "Messages"}</button>)}
         </div>
         <button type="button" disabled={busy || loading} onClick={() => setRevision(value => value + 1)}>Refresh</button>
       </div>
-      <label className="admin-search">{tab === "users" ? "Find a user" : "Find a message"}<input type="search" value={query} placeholder={tab === "users" ? "Search nickname or email…" : "Search sender or message…"} onChange={event => { setQuery(event.target.value); setOffset(0); }} /></label>
+      <label className="admin-search"><span>{tab === "users" ? "Find a user" : "Find a message"}</span><input type="search" value={query} placeholder={tab === "users" ? "Search nickname or email…" : "Search sender or message…"} onChange={event => { setQuery(event.target.value); setOffset(0); }} /></label>
+      </div>
       {error && <div className="admin-error" role="alert">{error} <button type="button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>}
       {notice && <div className="admin-notice" role="status">{notice}</div>}
       {loading ? <p role="status" className="admin-empty">Loading {tab}…</p> : !error && <>
