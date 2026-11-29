@@ -62,6 +62,31 @@ A live public deployment of this template is available at [https://durable-chat-
 
 ## Features
 
+### Chat administration
+
+Sign in with an admin account, open **Menu → Manage chat** to access the admin console.
+It includes user and message search, paginated history, ban/unban controls, deletion of
+individual messages or all messages by an account, and history cleanup by age or in full.
+Changes are synchronized to connected clients. Every admin endpoint checks the session
+and administrator role on the server. Banning revokes an account's sessions; it does not
+block anonymous guest access. Media deletion runs in the background and requires the
+existing `SUPABASE_SERVICE_ROLE_KEY` Worker secret. Failed media cleanup is logged.
+
+The existing `ADMIN_EMAILS` setting assigns admin roles at registration. This change
+does not alter account provisioning or your Cloudflare environment variables.
+
+To run the admin integration test, start a dedicated local server in one terminal:
+
+```bash
+npm run dev -- --ip 127.0.0.1 --port 8790 --local --persist-to .wrangler/admin-test-state --var ADMIN_EMAILS:admin-review@example.invalid
+```
+
+Then run `npm run test:admin` in a second terminal. The test creates synthetic accounts
+and deletes test history in that isolated local state. It refuses remote URLs and ports
+other than 8790.
+
+### Chat features
+
 - 💬 Real-time chat with WebSocket
 - 🎤 Audio message recording and storage
 - 🖼️ Image sharing

@@ -273,18 +273,19 @@ async function handleDeleteOld(request: Request, env: Env) {
 
   const id = env.Chat.idFromName(DEFAULT_ROOM);
   const chatStub = env.Chat.get(id);
-  return chatStub.fetch(createInternalChatRequest(`/deleteOld?hours=${hours}`));
+  return chatStub.fetch(await createInternalChatRequest(`/deleteOld?hours=${hours}`, request));
 }
 
-function createInternalChatRequest(path: string, request?: Request) {
+async function createInternalChatRequest(path: string, request?: Request) {
   const headers = new Headers(request?.headers);
+  if (request) headers.set("x-chat-host", new URL(request.url).host);
   headers.set("x-partykit-room", DEFAULT_ROOM);
   headers.set("x-partykit-namespace", "chat");
 
   return new Request(`http://internal${path}`, {
     method: request?.method,
     headers,
-    body: request?.body,
+    body: request?.body ? await request.arrayBuffer() : undefined,
   });
 }
 
@@ -293,7 +294,7 @@ async function forwardToChat(request: Request, env: Env) {
   const id = env.Chat.idFromName(DEFAULT_ROOM);
   const chatStub = env.Chat.get(id);
   return chatStub.fetch(
-    createInternalChatRequest(`${url.pathname}${url.search}`, request),
+    await createInternalChatRequest(`${url.pathname}${url.search}`, request),
   );
 }
 
@@ -725,8 +726,8 @@ export class Chat extends Server<Env> {
       return;
     }
 
-    const supabase = this.getSupabaseAdminClient();
     try {
+      const supabase = this.getSupabaseAdminClient();
       const { error } = await supabase.storage.from("chat").remove([filePath]);
       if (error) {
         console.error(`Supabase remove error for ${filePath}:`, error);
@@ -1134,6 +1135,11 @@ export class Chat extends Server<Env> {
       }
     }
 
+    if (parsed.type === "add" && this.ctx.storage.sql.exec("SELECT id FROM messages WHERE id = ?", parsed.id).toArray().length) {
+      this.sendError(connection, "duplicate_message", "This message already exists.");
+      return;
+    }
+
     const resolvedNickname = actor.isRegistered
       ? actor.nickname
       : sanitizeNickname(parsed.user);
@@ -1225,10 +1231,104 @@ export class Chat extends Server<Env> {
     }
   }
 
+  private async handleAdmin(request: Request, admin: StoredUser) {
+    const url = new URL(request.url);
+    const sql = this.ctx.storage.sql;
+    if (request.method === "GET" && url.pathname === "/api/admin/overview") {
+      const counts = sql.exec(`SELECT
+        (SELECT COUNT(*) FROM messages) AS messages,
+        (SELECT COUNT(*) FROM users) AS users,
+        (SELECT COUNT(*) FROM users WHERE bannedAt IS NOT NULL AND bannedAt != '') AS banned
+      `).toArray()[0];
+      return jsonResponse({ ...counts, connections: Array.from(this.getConnections()).length });
+    }
+    if (request.method === "GET" && ["/api/admin/users", "/api/admin/messages"].includes(url.pathname)) {
+      const query = (url.searchParams.get("q") || "").trim().slice(0, 200);
+      const rawOffset = Number(url.searchParams.get("offset") || 0);
+      const offset = Number.isSafeInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+      const isUsers = url.pathname.endsWith("/users");
+      const table = isUsers ? "users" : "messages";
+      const filter = isUsers ? "(instr(lower(nickname), lower(?)) > 0 OR instr(lower(email), lower(?)) > 0)" : "(instr(lower(user), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0)";
+      const columns = isUsers ? "id, email, nickname, role, bannedAt, createdAt" : "*";
+      const order = isUsers ? "createdAt" : "timestamp";
+      const rows = sql.exec(`SELECT ${columns} FROM ${table} WHERE ${filter} ORDER BY ${order} DESC, id DESC LIMIT 50 OFFSET ?`, query, query, offset).toArray();
+      const total = Number(sql.exec(`SELECT COUNT(*) AS total FROM ${table} WHERE ${filter}`, query, query).toArray()[0].total);
+      return jsonResponse({ items: isUsers ? rows : rows.map(row => this.toChatMessage(row)), total });
+    }
+    if (request.method !== "POST") return jsonResponse({ error: "Unknown admin action." }, 404);
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; }
+    catch { return jsonResponse({ error: "Invalid JSON." }, 400); }
+    if (!body || typeof body !== "object") return jsonResponse({ error: "Invalid request." }, 400);
+    if (url.pathname === "/api/admin/users/moderate") {
+      if (typeof body.userId !== "string" || !["ban", "unban"].includes(String(body.action))) return jsonResponse({ error: "Invalid user action." }, 400);
+      const target = this.getUserById(body.userId);
+      if (!target) return jsonResponse({ error: "User not found." }, 404);
+      if (target.id === admin.id || target.role === "admin") return jsonResponse({ error: "Administrators cannot be banned." }, 403);
+      const bannedAt = body.action === "ban" ? new Date().toISOString() : null;
+      sql.exec("UPDATE users SET bannedAt = ?, updatedAt = ? WHERE id = ?", bannedAt, new Date().toISOString(), target.id);
+      if (bannedAt) this.deleteAllSessionsForUser(target.id);
+      this.broadcast(JSON.stringify({ type: bannedAt ? "banned" : "unbanned", userId: target.id }));
+      return jsonResponse({ ok: true });
+    }
+    if (url.pathname === "/api/admin/messages/delete") {
+      let rows: Record<string, unknown>[];
+      if (typeof body.id === "string") {
+        rows = sql.exec("SELECT * FROM messages WHERE id = ?", body.id).toArray();
+        if (!rows.length) return jsonResponse({ error: "Message no longer exists." }, 404);
+      } else if (typeof body.userId === "string") {
+        if (!this.getUserById(body.userId)) return jsonResponse({ error: "User not found." }, 404);
+        rows = sql.exec("SELECT * FROM messages WHERE authorId = ?", body.userId).toArray();
+      } else if (body.clearAll === true) {
+        rows = sql.exec("SELECT * FROM messages").toArray();
+      } else if (Number.isInteger(body.hours) && Number(body.hours) >= 1 && Number(body.hours) <= 8760) {
+        const cutoff = new Date(Date.now() - Number(body.hours) * 3600000).toISOString();
+        rows = sql.exec("SELECT * FROM messages WHERE timestamp < ?", cutoff).toArray();
+      } else return jsonResponse({ error: "Choose messages to delete." }, 400);
+      // Delete the selected rows before awaiting external storage, so new messages are preserved.
+      for (const row of rows) this.deleteMessage(String(row.id));
+      this.broadcast(JSON.stringify({ type: "all", messages: this.messages }));
+      this.ctx.waitUntil((async () => {
+        for (const row of rows) await this.deleteSupabaseMedia(this.toChatMessage(row));
+      })());
+      return jsonResponse({ deleted: rows.length });
+    }
+    return jsonResponse({ error: "Unknown admin action." }, 404);
+  }
+
   async onRequest(request: Request) {
     const url = new URL(request.url);
 
+    if (url.pathname.startsWith("/api/admin/") || url.pathname.endsWith("/deleteOld")) {
+      const state = await this.requireSession(this.getAuthTokenFromRequest(request));
+      if (!state || state.user.role !== "admin" || state.user.bannedAt) {
+        return jsonResponse({ error: "Administrator access required." }, 403);
+      }
+      if (request.method !== "GET") {
+        const origin = request.headers.get("Origin");
+        const expectedHost = request.headers.get("x-chat-host") || url.host;
+        if (origin) {
+          try {
+            if (new URL(origin).host !== expectedHost) {
+              return jsonResponse({ error: "Invalid request origin." }, 403);
+            }
+          } catch {
+            return jsonResponse({ error: "Invalid request origin." }, 403);
+          }
+        }
+      }
+      if (url.pathname.startsWith("/api/admin/")) {
+        try {
+          return await this.handleAdmin(request, state.user);
+        } catch (error) {
+          console.error("Admin request failed", error);
+          return jsonResponse({ error: "Could not complete this action. Refresh and try again." }, 500);
+        }
+      }
+    }
+
     if (url.pathname === "/deleteOld" || url.pathname.endsWith("/deleteOld")) {
+      if (request.method !== "POST") return jsonResponse({ error: "Use POST to delete messages." }, 405);
       const hoursParam = url.searchParams.get("hours");
       const hours = hoursParam ? Number(hoursParam) : NaN;
       if (!Number.isInteger(hours) || hours < 1 || hours > 24) {
@@ -1241,6 +1341,7 @@ export class Chat extends Server<Env> {
       }
 
       const deleted = await this.deleteOldMessages(hours);
+      this.broadcast(JSON.stringify({ type: "all", messages: this.messages }));
       return jsonResponse({ deleted });
     }
 
@@ -1311,6 +1412,7 @@ export default {
 
     if (
       url.pathname.startsWith("/api/auth/") ||
+      url.pathname.startsWith("/api/admin/") ||
       url.pathname === "/api/profile" ||
       url.pathname === "/api/nickname/check"
     ) {

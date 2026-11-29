@@ -30,6 +30,7 @@
   },
   "private": true,
   "scripts": {
+    "test:admin": "node --test tests/admin.mjs",
     "cf-typegen": "wrangler types ./src/server/worker-configuration.d.ts",
     "check": "tsc --project src/client && tsc --project src/server && wrangler deploy --dry-run",
     "deploy": "wrangler deploy",

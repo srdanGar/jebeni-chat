@@ -18,6 +18,7 @@ import {
 } from "../shared";
 import { cleanupOldMedia, uploadAudio, uploadImage } from "../supabase-service";
 import { ActiveUsers } from "./ActiveUsers";
+import { AdminPanel } from "./AdminPanel";
 import { InputForm } from "./InputForm";
 import { MessageList } from "./MessageList";
 import { NicknameEdit } from "./NicknameEdit";
@@ -128,6 +129,7 @@ function App() {
   const [quotedMessage, setQuotedMessage] = useState<ChatMessage | null>(null);
   const [ignoreList, setIgnoreListState] = useState<string[]>(getIgnoreList());
   const [showMenu, setShowMenu] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
   const [showActiveUsers, setShowActiveUsers] = useState(false);
   const [userActivity, setUserActivity] = useState<Record<string, string>>({});
   const [taggedUser, setTaggedUser] = useState("");
@@ -636,6 +638,7 @@ function App() {
   return (
     <>
       <div className="chat">
+        {showAdmin && isAdmin && authUser && <AdminPanel token={authToken} currentUserId={authUser.id} onClose={() => setShowAdmin(false)} />}
         <MessageList
           messages={filteredMessages}
           name={name}
@@ -694,6 +697,7 @@ function App() {
               </button>
             </div>
             <div className="app-menu-body">
+              {isAdmin && <div className="menu-section"><div className="menu-section-title">Administration</div><button className="menu-action-button primary" onClick={() => { setShowMenu(false); setShowAdmin(true); }}>Manage chat</button></div>}
               <div className="menu-section">
                 <div className="menu-section-title">Your details</div>
                 <div className="profile-card">
